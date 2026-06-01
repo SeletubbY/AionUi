@@ -23,6 +23,11 @@ export type TeamAgent = {
   conversation_type: string;
   status: TeammateStatus;
   cli_path?: string;
+  /** Agent metadata row id. Required for custom ACP agents whose command,
+   *  args, env, and handshake are stored in the agent registry. */
+  agent_id?: string;
+  /** Preset assistant id. Kept separate from `agent_id` because assistants
+   *  resolve rules/skills while custom ACP rows resolve executable config. */
   custom_agent_id?: string;
   model?: string;
   pending_confirmations?: number;

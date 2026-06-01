@@ -22,6 +22,11 @@ import { getAgents } from '@/renderer/hooks/agent/useAgents';
 import type { AcpModelInfo } from '@/common/types/platform/acpTypes';
 import { getAgentModes } from '@/renderer/utils/model/agentModes';
 import { hasSpecificModelCapability } from '@/renderer/utils/model/modelCapabilities';
+import {
+  findAgentByPreferenceKey,
+  getAgentPreferenceKey,
+  getAgentRuntimeBackend,
+} from '@/renderer/pages/guid/hooks/agentSelectionUtils';
 
 type ModePreference = {
   preferredMode?: string;
@@ -34,28 +39,28 @@ const LEGACY_YOLO_MODE_MAP: Partial<Record<string, string>> = {
   qwen: 'yolo',
 };
 
-async function resolvePreferredMode(backend: string): Promise<string | undefined> {
-  const modeOptions = getAgentModes(backend);
+async function resolvePreferredMode(preferenceKey: string, modeBackend = preferenceKey): Promise<string | undefined> {
+  const modeOptions = getAgentModes(modeBackend);
   if (modeOptions.length === 0) {
     return undefined;
   }
 
   let preference: ModePreference | undefined;
 
-  if (backend === 'aionrs') {
+  if (preferenceKey === 'aionrs') {
     preference = configService.get('aionrs.config');
   } else {
     const acpConfig = configService.get('acp.config');
-    preference = acpConfig?.[backend as string];
+    preference = acpConfig?.[preferenceKey as string];
   }
 
   const normalizedPreferredMode =
-    backend === 'codex' ? normalizeCodexMode(preference?.preferredMode) : preference?.preferredMode;
+    modeBackend === 'codex' ? normalizeCodexMode(preference?.preferredMode) : preference?.preferredMode;
   if (normalizedPreferredMode && modeOptions.some((option) => option.value === normalizedPreferredMode)) {
     return normalizedPreferredMode;
   }
 
-  const legacyMode = LEGACY_YOLO_MODE_MAP[backend];
+  const legacyMode = LEGACY_YOLO_MODE_MAP[modeBackend];
   if (preference?.yoloMode && legacyMode && modeOptions.some((option) => option.value === legacyMode)) {
     return legacyMode;
   }
@@ -63,9 +68,12 @@ async function resolvePreferredMode(backend: string): Promise<string | undefined
   return undefined;
 }
 
-async function resolvePreferredAcpModelId(backend: string): Promise<string | undefined> {
+async function resolvePreferredAcpModelId(
+  preferenceKey: string,
+  options?: { defaultBackend?: string }
+): Promise<string | undefined> {
   const acpConfig = configService.get('acp.config');
-  const backendConfig = acpConfig?.[backend as string] as { preferredModelId?: string } | undefined;
+  const backendConfig = acpConfig?.[preferenceKey as string] as { preferredModelId?: string } | undefined;
   const preferredModelId = backendConfig?.preferredModelId;
   if (typeof preferredModelId === 'string' && preferredModelId.trim().length > 0) {
     return preferredModelId;
@@ -73,14 +81,15 @@ async function resolvePreferredAcpModelId(backend: string): Promise<string | und
 
   // Fallback: last-seen model info persisted on the backend's agent_metadata row.
   const agents = await getAgents();
-  const matched = agents.find((a) => (a.backend ?? a.agent_type) === backend);
+  const matched = findAgentByPreferenceKey(agents, preferenceKey);
   const handshakeModels = matched?.handshake?.available_models as AcpModelInfo | undefined;
   const handshakeModelId = handshakeModels?.current_model_id;
   if (typeof handshakeModelId === 'string' && handshakeModelId.trim().length > 0) {
     return handshakeModelId;
   }
 
-  if (backend === 'codex' && DEFAULT_CODEX_MODELS.length > 0) {
+  const defaultBackend = options?.defaultBackend ?? matched?.backend ?? matched?.agent_type ?? preferenceKey;
+  if (defaultBackend === 'codex' && DEFAULT_CODEX_MODELS.length > 0) {
     return DEFAULT_CODEX_MODELS[0]?.id;
   }
 
@@ -160,10 +169,13 @@ export async function getDefaultAionrsModel(): Promise<TProviderWithModel> {
  * The backend will automatically fill in derived fields (gateway.cli_path, runtimeValidation, etc.).
  */
 export async function buildCliAgentParams(agent: AgentMetadata, workspace: string): Promise<ICreateConversationParams> {
-  const agentKey = agent.backend || agent.agent_type;
-  const type = getConversationTypeForBackend(agentKey);
-  const preferredMode = await resolvePreferredMode(agentKey);
-  const preferredAcpModelId = type === 'acp' ? await resolvePreferredAcpModelId(agentKey) : undefined;
+  const runtimeBackend = getAgentRuntimeBackend(agent);
+  const preferenceKey = getAgentPreferenceKey(agent, runtimeBackend);
+  const modeBackend = agent.backend || agent.agent_type;
+  const type = getConversationTypeForBackend(runtimeBackend);
+  const preferredMode = await resolvePreferredMode(preferenceKey, modeBackend);
+  const preferredAcpModelId =
+    type === 'acp' ? await resolvePreferredAcpModelId(preferenceKey, { defaultBackend: modeBackend }) : undefined;
 
   let model: TProviderWithModel;
   if (type === 'aionrs') {
@@ -174,7 +186,7 @@ export async function buildCliAgentParams(agent: AgentMetadata, workspace: strin
   }
 
   return buildAgentConversationParams({
-    backend: agentKey,
+    backend: runtimeBackend,
     name: agent.name,
     agent_id: agent.id,
     agent_name: agent.name,

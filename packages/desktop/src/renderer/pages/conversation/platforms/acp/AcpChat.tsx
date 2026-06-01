@@ -26,6 +26,7 @@ const AcpChat: React.FC<{
   conversation_id: string;
   workspace?: string;
   backend: string;
+  agentId?: string;
   session_mode?: string;
   agent_name?: string;
   cron_job_id?: string;
@@ -38,6 +39,7 @@ const AcpChat: React.FC<{
   conversation_id,
   workspace,
   backend,
+  agentId,
   session_mode,
   agent_name,
   cron_job_id,
@@ -75,6 +77,7 @@ const AcpChat: React.FC<{
             <AcpSendBox
               conversation_id={conversation_id}
               backend={backend}
+              agentId={agentId}
               session_mode={session_mode}
               agent_name={agent_name}
               workspacePath={workspace}

@@ -21,7 +21,13 @@ import {
 import { getAgentModes } from '@/renderer/utils/model/agentModes';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { savePreferredMode, savePreferredModelId, getAgentKey as getAgentKeyUtil } from './agentSelectionUtils';
+import {
+  findAgentByPreferenceKey,
+  getAgentPreferenceKey,
+  getAgentKey as getAgentKeyUtil,
+  savePreferredMode,
+  savePreferredModelId,
+} from './agentSelectionUtils';
 import { usePresetAssistantResolver } from './usePresetAssistantResolver';
 import { useAgentAvailability } from './useAgentAvailability';
 import { useCustomAgentsLoader } from './useCustomAgentsLoader';
@@ -87,10 +93,11 @@ export type GuidAgentSelectionResult = {
  * This mirrors the runtime fallback inside `AgentModeSelector` so the
  * parent-held `selectedMode` stays in sync with what the UI shows.
  */
-function resolveDefaultMode(backend: string | undefined, agents: AgentMetadata[] | undefined): string {
-  if (!backend) return 'default';
+function resolveDefaultMode(preferenceKey: string | undefined, agents: AgentMetadata[] | undefined): string {
+  if (!preferenceKey) return 'default';
 
-  const matched = agents?.find((a) => (a.backend ?? a.agent_type) === backend);
+  const matched = findAgentByPreferenceKey(agents, preferenceKey);
+  const modeBackend = matched?.backend ?? matched?.agent_type ?? preferenceKey;
   const handshakeModes = matched?.handshake?.available_modes as AcpSessionModes | undefined;
   if (handshakeModes) {
     if (handshakeModes.current_mode_id) return handshakeModes.current_mode_id;
@@ -98,10 +105,21 @@ function resolveDefaultMode(backend: string | undefined, agents: AgentMetadata[]
     if (first) return first;
   }
 
-  const staticModes = getAgentModes(backend);
+  const staticModes = getAgentModes(modeBackend);
   if (staticModes.length > 0) return staticModes[0].value;
 
   return 'default';
+}
+
+function isModeAllowed(preferenceKey: string, mode: string | undefined, agents: AgentMetadata[] | undefined): boolean {
+  if (!mode) return false;
+  const matched = findAgentByPreferenceKey(agents, preferenceKey);
+  const handshakeModes = matched?.handshake?.available_modes as AcpSessionModes | undefined;
+  if (handshakeModes?.available_modes?.some((m) => m.id === mode)) return true;
+
+  const modeBackend = matched?.backend ?? matched?.agent_type ?? preferenceKey;
+  const staticModes = getAgentModes(modeBackend);
+  return staticModes.length === 0 || staticModes.some((m) => m.value === mode);
 }
 
 type UseGuidAgentSelectionOptions = {
@@ -392,39 +410,50 @@ export const useGuidAgentSelection = ({
 
   const currentEffectiveAgentInfo = useMemo(() => {
     if (!is_presetAgent) {
-      const isAvailable = isMainAgentAvailable(selectedAgent as string);
+      const directAgentType = selectedAgentInfo?.backend || selectedAgentInfo?.agent_type || selectedAgent;
+      const isAvailable =
+        selectedAgentInfo && 'available' in selectedAgentInfo
+          ? (selectedAgentInfo as AvailableAgent & { available?: boolean }).available !== false
+          : isMainAgentAvailable(directAgentType as string);
       return {
-        agent_type: selectedAgent as string,
+        agent_type: directAgentType as string,
         isFallback: false,
-        originalType: selectedAgent as string,
+        originalType: directAgentType as string,
         isAvailable,
       };
     }
     return getEffectiveAgentType(selectedAgentInfo);
   }, [is_presetAgent, selectedAgent, selectedAgentInfo, getEffectiveAgentType, isMainAgentAvailable]);
 
+  const selectedPreferenceKey = useMemo(() => {
+    if (is_presetAgent) return currentEffectiveAgentInfo.agent_type;
+    return getAgentPreferenceKey(selectedAgentInfo, selectedAgent);
+  }, [is_presetAgent, currentEffectiveAgentInfo.agent_type, selectedAgentInfo, selectedAgent]);
+
   // Reset selected ACP model when agent changes: prefer saved preference, fallback to handshake default
   useEffect(() => {
-    // For preset agents, resolve to the actual backend type for config lookup
-    const backend = is_presetAgent ? currentEffectiveAgentInfo.agent_type : selectedAgent;
+    const preferenceKey = selectedPreferenceKey;
+    if (!preferenceKey) {
+      _setSelectedAcpModel(null);
+      return;
+    }
 
     const config = configService.get('acp.config');
-    const preferred = (config?.[backend as string] as Record<string, unknown>)?.preferredModelId as string | undefined;
+    const preferred = (config?.[preferenceKey] as Record<string, unknown>)?.preferredModelId as string | undefined;
     if (preferred) {
       _setSelectedAcpModel(preferred);
       return;
     }
 
     const metadataAgents = availableAgentsData as unknown as AgentMetadata[] | undefined;
-    const matched = metadataAgents?.find((a) => (a.backend ?? a.agent_type) === backend);
+    const matched = findAgentByPreferenceKey(metadataAgents, preferenceKey);
     const handshakeModels = matched?.handshake?.available_models as AcpModelInfo | undefined;
     _setSelectedAcpModel(handshakeModels?.current_model_id ?? null);
-  }, [selectedAgentKey, availableAgentsData, is_presetAgent, currentEffectiveAgentInfo.agent_type]);
+  }, [selectedAgentKey, selectedPreferenceKey, availableAgentsData]);
 
   // Read preferred mode or fallback to legacy yoloMode config
   useEffect(() => {
-    // For preset agents, use the effective backend type for config lookup and mode saving
-    const configKey = is_presetAgent ? currentEffectiveAgentInfo.agent_type : selectedAgent;
+    const configKey = selectedPreferenceKey;
     selectedAgentRef.current = configKey;
     // Reset to the backend's actual default (from handshake.available_modes),
     // not the literal 'default' — codex/opencode/cursor don't have that value.
@@ -453,13 +482,12 @@ export const useGuidAgentSelection = ({
         if (cancelled) return;
 
         // 1. Use preferredMode if valid
-        const normalizedPreferred = configKey === 'codex' ? normalizeCodexMode(preferred) : preferred;
-        if (normalizedPreferred) {
-          const modes = getAgentModes(configKey);
-          if (modes.some((m) => m.value === normalizedPreferred)) {
-            _setSelectedMode(normalizedPreferred);
-            return;
-          }
+        const matched = findAgentByPreferenceKey(availableAgentsData as unknown as AgentMetadata[] | undefined, configKey);
+        const modeBackend = matched?.backend ?? matched?.agent_type ?? configKey;
+        const normalizedPreferred = modeBackend === 'codex' ? normalizeCodexMode(preferred) : preferred;
+        if (isModeAllowed(configKey, normalizedPreferred, availableAgentsData as unknown as AgentMetadata[] | undefined)) {
+          _setSelectedMode(normalizedPreferred as string);
+          return;
         }
 
         // 2. Fallback: legacy yoloMode
@@ -470,7 +498,7 @@ export const useGuidAgentSelection = ({
             codex: CODEX_MODE_NATIVE_FULL_ACCESS,
             qwen: 'yolo',
           };
-          _setSelectedMode(yoloValues[configKey] || 'yolo');
+          _setSelectedMode(yoloValues[modeBackend] || 'yolo');
         }
       } catch {
         /* silent */
@@ -482,18 +510,17 @@ export const useGuidAgentSelection = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedAgent, is_presetAgent, currentEffectiveAgentInfo.agent_type, availableAgentsData]);
+  }, [selectedPreferenceKey, availableAgentsData]);
 
   const currentAcpCachedModelInfo = useMemo(() => {
-    // For preset agents, resolve to the actual backend type for model list lookup
-    const backend = is_presetAgent ? currentEffectiveAgentInfo.agent_type : selectedAgent;
+    const preferenceKey = selectedPreferenceKey;
 
     // Source: `handshake.available_models` from `/api/agents`.
     // The backend persists the last-seen `ModelInfoPayload` (snake_case) on
     // the agent_metadata row, so this is populated across restarts without
     // requiring a fresh session.
     const metadataAgents = availableAgentsData as unknown as AgentMetadata[] | undefined;
-    const matched = metadataAgents?.find((a) => (a.backend ?? a.agent_type) === backend);
+    const matched = findAgentByPreferenceKey(metadataAgents, preferenceKey);
     const handshakeModels = matched?.handshake?.available_models as AcpModelInfo | undefined;
     if (
       handshakeModels &&
@@ -506,6 +533,7 @@ export const useGuidAgentSelection = ({
     // Fallback: when the backend has not yet observed a session for codex
     // (e.g., first launch before any warmup), use the hardcoded default list
     // so the Guid page shows a model selector immediately.
+    const backend = matched?.backend ?? matched?.agent_type ?? preferenceKey;
     if (backend === 'codex' && DEFAULT_CODEX_MODELS.length > 0) {
       return {
         current_model_id: DEFAULT_CODEX_MODELS[0].id,
@@ -515,7 +543,7 @@ export const useGuidAgentSelection = ({
     }
 
     return null;
-  }, [selectedAgentKey, is_presetAgent, currentEffectiveAgentInfo.agent_type, availableAgentsData]);
+  }, [selectedAgentKey, selectedPreferenceKey, availableAgentsData]);
 
   // Key of the first non-preset CLI agent (used as fallback when leaving preset mode)
   const defaultAgentKey = useMemo(() => {

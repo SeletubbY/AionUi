@@ -5,7 +5,16 @@
  */
 
 import { configService } from '@/common/config/configService';
-import type { AgentSource } from '@/renderer/utils/model/agentTypes';
+import type { AgentMetadata, AgentSource } from '@/renderer/utils/model/agentTypes';
+
+type AgentIdentity = {
+  agent_type?: string;
+  agent_source?: AgentSource;
+  backend?: string;
+  id?: string;
+  custom_agent_id?: string;
+  is_preset?: boolean;
+};
 
 /** Save preferred mode to the agent's own config key */
 export async function savePreferredMode(agentKey: string, mode: string): Promise<void> {
@@ -41,6 +50,38 @@ export async function saveAionrsDefaultModel(provider_id: string, use_model: str
   } catch {
     /* silent */
   }
+}
+
+function isRowScopedAgent(agent: AgentIdentity | undefined): boolean {
+  return Boolean(agent && (agent.agent_type === 'remote' || agent.agent_source === 'custom'));
+}
+
+/** Backend/runtime slot used to create a conversation. Custom ACP rows keep
+ *  the legacy `custom` slot while `agent_id` selects the actual row. */
+export function getAgentRuntimeBackend(agent: AgentIdentity | undefined, fallbackKey?: string): string {
+  if (!agent) return fallbackKey || '';
+  if (agent.agent_source === 'custom') return agent.backend || 'custom';
+  return agent.backend || agent.agent_type || fallbackKey || '';
+}
+
+/** Config key for user preferences. Row-scoped agents must use their row id so
+ *  two custom ACP agents do not share `acp.config.custom` or `acp.config.acp`. */
+export function getAgentPreferenceKey(agent: AgentIdentity | undefined, fallbackKey?: string): string {
+  if (isRowScopedAgent(agent)) {
+    return agent?.id || agent?.custom_agent_id || fallbackKey || '';
+  }
+  return agent?.backend || agent?.agent_type || fallbackKey || '';
+}
+
+/** Match cached `/api/agents` metadata by row id first, then by backend/type. */
+export function findAgentByPreferenceKey(
+  agents: AgentMetadata[] | undefined,
+  preferenceKey: string | undefined
+): AgentMetadata | undefined {
+  if (!agents || !preferenceKey) return undefined;
+  return (
+    agents.find((a) => a.id === preferenceKey) || agents.find((a) => (a.backend ?? a.agent_type) === preferenceKey)
+  );
 }
 
 /**

@@ -15,12 +15,16 @@ const {
   setModelInvokeMock,
   conversationUpdateInvokeMock,
   configServiceSetMock,
+  swrDataRef,
   responseStreamHandlerRef,
 } = vi.hoisted(() => ({
   getModelInvokeMock: vi.fn(),
   setModelInvokeMock: vi.fn(),
   conversationUpdateInvokeMock: vi.fn(),
   configServiceSetMock: vi.fn(),
+  swrDataRef: {
+    current: undefined as unknown[] | undefined,
+  },
   responseStreamHandlerRef: {
     current: undefined as ((message: IResponseMessage) => void) | undefined,
   },
@@ -52,7 +56,7 @@ vi.mock('@/common/config/configService', () => ({
 }));
 
 vi.mock('swr', () => ({
-  default: () => ({ data: undefined }),
+  default: () => ({ data: swrDataRef.current }),
 }));
 
 vi.mock('@/renderer/utils/model/agentTypes', () => ({
@@ -78,6 +82,7 @@ describe('useAcpModelInfo', () => {
     setModelInvokeMock.mockReset();
     conversationUpdateInvokeMock.mockReset();
     configServiceSetMock.mockReset();
+    swrDataRef.current = undefined;
     setModelInvokeMock.mockResolvedValue(undefined);
     conversationUpdateInvokeMock.mockResolvedValue(true);
     configServiceSetMock.mockResolvedValue(undefined);
@@ -140,6 +145,69 @@ describe('useAcpModelInfo', () => {
       id: 'conv-1',
       updates: { extra: { current_model_id: 'opus-4' } },
       merge_extra: true,
+    });
+  });
+
+  it('persists custom ACP model preference under the agent row id', async () => {
+    getModelInvokeMock.mockResolvedValue({ model_info: buildModelInfo() });
+
+    const { result } = renderHook(() =>
+      useAcpModelInfo({
+        conversation_id: 'conv-1',
+        backend: 'custom',
+        agentId: 'custom-grok-row',
+        initialModelId: 'sonnet-4',
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.canSwitch).toBe(true);
+    });
+
+    result.current.selectModel('opus-4');
+
+    await waitFor(() => {
+      expect(configServiceSetMock).toHaveBeenCalled();
+    });
+    const acpConfigCall = configServiceSetMock.mock.calls.find(([key]) => key === 'acp.config');
+    expect(acpConfigCall?.[1]).toEqual({ 'custom-grok-row': { preferredModelId: 'opus-4' } });
+  });
+
+  it('falls back to handshake model info by custom agent row id', async () => {
+    getModelInvokeMock.mockRejectedValue(new Error('not initialized'));
+    swrDataRef.current = [
+      {
+        id: 'custom-pi-row',
+        agent_type: 'acp',
+        agent_source: 'custom',
+        handshake: {
+          available_models: buildModelInfo({
+            current_model_id: 'pi-model',
+            current_model_label: 'Pi Model',
+            available_models: [{ id: 'pi-model', label: 'Pi Model' }],
+          }),
+        },
+      },
+      {
+        id: 'custom-grok-row',
+        agent_type: 'acp',
+        agent_source: 'custom',
+        handshake: {
+          available_models: buildModelInfo({
+            current_model_id: 'grok-build-console',
+            current_model_label: 'Grok Build Console',
+            available_models: [{ id: 'grok-build-console', label: 'Grok Build Console' }],
+          }),
+        },
+      },
+    ];
+
+    const { result } = renderHook(() =>
+      useAcpModelInfo({ conversation_id: 'conv-1', backend: 'custom', agentId: 'custom-grok-row' })
+    );
+
+    await waitFor(() => {
+      expect(result.current.model_info?.current_model_id).toBe('grok-build-console');
     });
   });
 

@@ -69,6 +69,7 @@ export function fromBackendAgent(raw: unknown): TeamAgent {
     conversation_type: conversationType,
     status: toStatus(r.status as string | undefined),
     cli_path: r.cli_path as string | undefined,
+    agent_id: r.agent_id as string | undefined,
     custom_agent_id: r.custom_agent_id as string | undefined,
     model: r.model as string | undefined,
     pending_confirmations: (r.pending_confirmations ?? r.pendingConfirmations ?? 0) as number,
@@ -108,6 +109,7 @@ export function toBackendAgent(a: Omit<TeamAgent, 'slot_id' | 'conversation_id'>
     role: a.role === 'leader' ? 'lead' : a.role,
     backend: a.agent_type,
     model: a.model || 'default',
+    ...(a.agent_id ? { agent_id: a.agent_id } : {}),
     ...(a.custom_agent_id ? { custom_agent_id: a.custom_agent_id } : {}),
   };
 }

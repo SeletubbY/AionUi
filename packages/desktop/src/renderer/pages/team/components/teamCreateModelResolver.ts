@@ -7,6 +7,7 @@
 import { configService } from '@/common/config/configService';
 import type { AcpModelInfo } from '@/common/types/platform/acpTypes';
 import { getAgents } from '@/renderer/hooks/agent/useAgents';
+import { findAgentByPreferenceKey } from '@/renderer/pages/guid/hooks/agentSelectionUtils';
 
 /**
  * Resolve the `model` value a team agent should send to `POST /api/teams`.
@@ -28,8 +29,9 @@ import { getAgents } from '@/renderer/hooks/agent/useAgents';
 export async function resolveDefaultTeamAgentModel(params: {
   agent_type: string;
   conversation_type: string;
+  agent_id?: string;
 }): Promise<string> {
-  const { agent_type, conversation_type } = params;
+  const { agent_type, conversation_type, agent_id } = params;
 
   if (conversation_type === 'gemini' || agent_type === 'gemini') {
     return resolveGeminiDefaultModel();
@@ -39,14 +41,20 @@ export async function resolveDefaultTeamAgentModel(params: {
     return resolveAionrsDefaultModel();
   }
 
-  return resolveAcpDefaultModel(agent_type);
+  return resolveAcpDefaultModel(agent_id || agent_type);
 }
 
-async function resolveAcpDefaultModel(agent_type: string): Promise<string> {
+async function resolveAcpDefaultModel(preferenceKey: string): Promise<string> {
+  const config = configService.get('acp.config');
+  const preferred = (config?.[preferenceKey] as { preferredModelId?: string } | undefined)?.preferredModelId;
+  if (typeof preferred === 'string' && preferred.trim().length > 0) {
+    return preferred;
+  }
+
   // 1. Try handshake data from /api/agents
   try {
     const agents = await getAgents();
-    const matched = agents.find((a) => (a.backend ?? a.agent_type) === agent_type);
+    const matched = findAgentByPreferenceKey(agents, preferenceKey);
     const handshakeModels = matched?.handshake?.available_models as AcpModelInfo | undefined;
     if (handshakeModels?.current_model_id) {
       return handshakeModels.current_model_id;

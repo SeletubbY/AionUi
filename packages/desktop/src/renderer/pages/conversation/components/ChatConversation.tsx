@@ -236,6 +236,7 @@ const ChatConversation: React.FC<{
             conversation_id={conversation.id}
             workspace={conversation.extra?.workspace}
             backend={conversation.extra?.backend || 'claude'}
+            agentId={conversation.extra?.agent_id || conversation.extra?.custom_agent_id}
             session_mode={conversation.extra?.session_mode}
             agent_name={assistantDisplayName}
             cron_job_id={(conversation.extra as { cron_job_id?: string })?.cron_job_id}
@@ -337,11 +338,17 @@ const ChatConversation: React.FC<{
     if (!conversation || isAionrsConversation) return undefined;
     if (isMobile) return undefined;
     if (conversation.type === 'acp') {
-      const extra = conversation.extra as { backend?: string; current_model_id?: string };
+      const extra = conversation.extra as {
+        backend?: string;
+        current_model_id?: string;
+        agent_id?: string;
+        custom_agent_id?: string;
+      };
       return (
         <AcpModelSelector
           conversation_id={conversation.id}
           backend={extra.backend}
+          agentId={extra.agent_id || extra.custom_agent_id}
           initialModelId={extra.current_model_id}
         />
       );

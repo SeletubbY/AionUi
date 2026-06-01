@@ -23,6 +23,7 @@ export type AvailableAgent = {
   agent_type: string;
   agent_source?: AgentSource;
   backend?: string;
+  available?: boolean;
   icon?: string;
   name: string;
   cli_path?: string;

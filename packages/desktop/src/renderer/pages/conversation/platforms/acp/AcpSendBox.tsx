@@ -114,11 +114,12 @@ const useSendBoxDraft = (conversation_id: string) => {
 const AcpSendBox: React.FC<{
   conversation_id: string;
   backend: string;
+  agentId?: string;
   session_mode?: string;
   agent_name?: string;
   workspacePath?: string;
   messageState: UseAcpMessageReturn;
-}> = ({ conversation_id, backend, session_mode, agent_name, workspacePath, messageState }) => {
+}> = ({ conversation_id, backend, agentId, session_mode, agent_name, workspacePath, messageState }) => {
   const {
     running,
     hasHydratedRunningState,
@@ -151,7 +152,12 @@ const AcpSendBox: React.FC<{
   const [currentMode, setCurrentMode] = useState<string | undefined>(session_mode);
 
   // Drive the mobile sheet's model entry off the same source AcpModelSelector uses
-  const { model_info, canSwitch: canSwitchModel, selectModel } = useAcpModelInfo({ conversation_id, backend });
+  const modelPreferenceKey = agentId || backend;
+  const { model_info, canSwitch: canSwitchModel, selectModel } = useAcpModelInfo({
+    conversation_id,
+    backend,
+    agentId,
+  });
   const availableAgentModes = useAgentModesForBackend(backend);
 
   // Mirror AgentModeSelector's getMode sync so the sheet shows the live mode label.
@@ -178,7 +184,7 @@ const AcpSendBox: React.FC<{
       try {
         await ipcBridge.acpConversation.setMode.invoke({ conversation_id, mode });
         setCurrentMode(mode);
-        if (backend) void savePreferredMode(backend, mode);
+        if (modelPreferenceKey) void savePreferredMode(modelPreferenceKey, mode);
         if (isLeaderInTeam) teamPermission?.propagateMode?.(mode);
         Message.success('Mode switched');
       } catch (error) {
@@ -186,7 +192,7 @@ const AcpSendBox: React.FC<{
         Message.error('Switch failed');
       }
     },
-    [backend, conversation_id, currentMode, isLeaderInTeam, teamPermission]
+    [conversation_id, currentMode, isLeaderInTeam, modelPreferenceKey, teamPermission]
   );
 
   // In team mode, warmup the agent then fetch slash commands
@@ -622,6 +628,7 @@ Please check your local CLI tool authentication status`,
           showModeSelector ? (
             <AgentModeSelector
               backend={backend}
+              preferenceKey={modelPreferenceKey}
               conversation_id={conversation_id}
               compact
               initialMode={session_mode}

@@ -27,13 +27,15 @@ const AcpModelSelector: React.FC<{
   conversation_id: string;
   /** ACP backend name for loading cached models (e.g., 'claude', 'qwen') */
   backend?: string;
+  /** Agent metadata row id for custom ACP agents. */
+  agentId?: string;
   /** Pre-selected model ID from Guid page */
   initialModelId?: string;
-}> = ({ conversation_id, backend, initialModelId }) => {
+}> = ({ conversation_id, backend, agentId, initialModelId }) => {
   const { t } = useTranslation();
   const layout = useLayoutContext();
   const isMobileHeaderCompact = Boolean(layout?.isMobile);
-  const { model_info, canSwitch, selectModel } = useAcpModelInfo({ conversation_id, backend, initialModelId });
+  const { model_info, canSwitch, selectModel } = useAcpModelInfo({ conversation_id, backend, agentId, initialModelId });
 
   const defaultModelLabel = t('common.defaultModel');
   const rawDisplayLabel =

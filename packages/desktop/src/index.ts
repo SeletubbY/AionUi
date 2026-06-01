@@ -35,6 +35,7 @@ import { setInitialLanguage } from '@process/services/i18n';
 import { setupApplicationMenu } from './process/utils/appMenu';
 import { startWebHost } from '@aionui/web-host';
 import { initializeZoomFactor, setupZoomForWindow } from './process/utils/zoom';
+import { supplementCliToolPaths } from './process/utils/pathEnvironment';
 import {
   MIN_WINDOW_WIDTH,
   MIN_WINDOW_HEIGHT,
@@ -135,6 +136,8 @@ if (process.platform === 'darwin' || process.platform === 'linux') {
     }
   }
 }
+
+supplementCliToolPaths();
 
 // Handle Squirrel startup events (Windows installer)
 if (electronSquirrelStartup) {

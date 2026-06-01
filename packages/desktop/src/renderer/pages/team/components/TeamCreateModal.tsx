@@ -159,6 +159,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
       const resolvedModel = await resolveDefaultTeamAgentModel({
         agent_type: dispatchAgentType,
         conversation_type: dispatchConversationType,
+        agent_id: dispatchAgent?.agent_id,
       });
       agents.push({
         slot_id: '',
@@ -168,7 +169,8 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
         agent_type: dispatchAgentType,
         agent_name: 'Leader',
         conversation_type: dispatchConversationType,
-        custom_agent_id: dispatchAgent?.id,
+        agent_id: dispatchAgent?.agent_id,
+        custom_agent_id: dispatchAgent?.custom_agent_id,
         model: resolvedModel,
       });
 

@@ -8,7 +8,7 @@ import { ipcBridge } from '@/common';
 import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import type { TChatConversation } from '@/common/config/storage';
 import type { AcpModelInfo } from '@/common/types/platform/acpTypes';
-import { savePreferredModelId } from '@/renderer/pages/guid/hooks/agentSelectionUtils';
+import { findAgentByPreferenceKey, savePreferredModelId } from '@/renderer/pages/guid/hooks/agentSelectionUtils';
 import { DETECTED_AGENTS_SWR_KEY, fetchDetectedAgents, type AgentMetadata } from '@/renderer/utils/model/agentTypes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
@@ -47,10 +47,12 @@ export interface UseAcpModelInfoResult {
 export const useAcpModelInfo = ({
   conversation_id,
   backend,
+  agentId,
   initialModelId,
 }: {
   conversation_id: string;
   backend?: string;
+  agentId?: string;
   initialModelId?: string;
 }): UseAcpModelInfoResult => {
   const [model_info, setModelInfo] = useState<AcpModelInfo | null>(null);
@@ -62,13 +64,14 @@ export const useAcpModelInfo = ({
   }, []);
 
   const { data: agentsData } = useSWR<AgentMetadata[]>(DETECTED_AGENTS_SWR_KEY, fetchDetectedAgents);
+  const preferenceKey = agentId || backend;
   const handshakeModelInfo = useMemo<AcpModelInfo | null>(() => {
-    if (!backend || !agentsData?.length) return null;
-    const matched = agentsData.find((a) => (a.backend ?? a.agent_type) === backend);
+    if (!preferenceKey || !agentsData?.length) return null;
+    const matched = findAgentByPreferenceKey(agentsData, preferenceKey);
     const info = matched?.handshake?.available_models as AcpModelInfo | undefined;
     if (!info || !Array.isArray(info.available_models) || info.available_models.length === 0) return null;
     return info;
-  }, [agentsData, backend]);
+  }, [agentsData, preferenceKey]);
 
   const loadFallbackModelInfo = useCallback(
     (options?: { preserveInitialModel?: boolean }) => {
@@ -129,11 +132,11 @@ export const useAcpModelInfo = ({
         }
       }
 
-      if (backend) {
+      if (preferenceKey) {
         loadFallbackModelInfo(options);
       }
     },
-    [backend, conversation_id, initialModelId, loadFallbackModelInfo, updateModelInfo]
+    [conversation_id, initialModelId, loadFallbackModelInfo, preferenceKey, updateModelInfo]
   );
 
   useEffect(() => {
@@ -144,14 +147,14 @@ export const useAcpModelInfo = ({
       prevConversationIdRef.current = conversation_id;
     }
     void reloadModelInfo({ preserveInitialModel: true }).catch(() => {});
-  }, [conversation_id, backend, initialModelId, reloadModelInfo]);
+  }, [conversation_id, initialModelId, reloadModelInfo]);
 
   useEffect(() => {
-    if (!backend || !handshakeModelInfo) return;
+    if (!preferenceKey || !handshakeModelInfo) return;
     if (model_info && model_info.available_models.length > 0) return;
     if (hasUserChangedModel.current) return;
     loadFallbackModelInfo({ preserveInitialModel: true });
-  }, [backend, handshakeModelInfo, model_info, loadFallbackModelInfo]);
+  }, [preferenceKey, handshakeModelInfo, model_info, loadFallbackModelInfo]);
 
   // Claude doesn't push acp_model_info on warmup; poll while window has focus.
   useEffect(() => {
@@ -239,8 +242,8 @@ export const useAcpModelInfo = ({
       // Persist for the Guid page (next session default) and for this same
       // conversation's `extra.current_model_id` so it stops shadowing the
       // backend's authoritative value.
-      if (backend) {
-        void savePreferredModelId(backend, model_id);
+      if (preferenceKey) {
+        void savePreferredModelId(preferenceKey, model_id);
       }
       void ipcBridge.conversation.update
         .invoke({
@@ -252,7 +255,7 @@ export const useAcpModelInfo = ({
           console.error('[useAcpModelInfo] Failed to persist current_model_id:', error);
         });
     },
-    [backend, conversation_id, updateModelInfo]
+    [conversation_id, preferenceKey, updateModelInfo]
   );
 
   const canSwitch = Boolean(model_info && model_info.available_models.length > 0);

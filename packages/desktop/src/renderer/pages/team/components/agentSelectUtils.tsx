@@ -14,6 +14,13 @@ import { resolveBackendAssetUrl } from '@renderer/utils/platform';
 export type TeamAgentOption = {
   id: string;
   name: string;
+  /** Native source for this selector row. CLI/custom ACP rows must preserve
+   *  `agent_id`; preset assistants use `custom_agent_id`. */
+  source: 'cli' | 'preset';
+  /** Agent metadata row id used by the backend to resolve command/args/env. */
+  agent_id?: string;
+  /** Preset assistant id used by the backend to resolve assistant resources. */
+  custom_agent_id?: string;
   /** Execution backend (claude, gemini, qwen, …). For assistants this is
    *  `preset_agent_type`; for CLI agents it's `backend`. */
   backend?: string;
@@ -25,9 +32,12 @@ export type TeamAgentOption = {
 };
 
 export function cliAgentToOption(agent: AgentMetadata): TeamAgentOption {
+  const needsAgentRowId = agent.agent_source === 'custom' || agent.agent_source === 'extension';
   return {
     id: agent.id,
     name: agent.name,
+    source: 'cli',
+    agent_id: needsAgentRowId ? agent.id : undefined,
     backend: agent.backend || agent.agent_type,
     icon: agent.icon,
     team_capable: agent.team_capable,
@@ -38,6 +48,8 @@ export function assistantToOption(assistant: Assistant, teamCapableKeys?: Set<st
   return {
     id: assistant.id,
     name: assistant.name,
+    source: 'preset',
+    custom_agent_id: assistant.id,
     backend: assistant.preset_agent_type,
     icon: assistant.avatar,
     team_capable: teamCapableKeys ? teamCapableKeys.has(assistant.preset_agent_type) : undefined,

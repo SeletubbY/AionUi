@@ -34,6 +34,8 @@ function extractModesFromConfigOptions(config_options: AcpSessionConfigOption[])
 export interface AgentModeSelectorProps {
   /** Agent backend type / 代理后端类型 */
   backend?: string;
+  /** Config key for persisting preferences. Custom agents use their row id. */
+  preferenceKey?: string;
   /** Display name for the agent / 代理显示名称 */
   agent_name?: string;
   /** Custom agent logo (SVG path or emoji) / 自定义代理 logo */
@@ -77,6 +79,7 @@ export interface AgentModeSelectorProps {
  */
 const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
   backend,
+  preferenceKey,
   agent_name,
   agentLogo,
   agentLogoIsEmoji,
@@ -211,10 +214,11 @@ const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
 
         setCurrentMode(mode);
         onModeChanged?.(mode);
-        if (backend) {
+        const saveKey = preferenceKey || backend;
+        if (saveKey) {
           // Mirror Guid page behaviour so a switch made inside the
           // conversation also becomes the next-session default.
-          void savePreferredMode(backend, mode);
+          void savePreferredMode(saveKey, mode);
         }
         Message.success('Mode switched');
       } catch (error) {
@@ -224,7 +228,7 @@ const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
         setIsLoading(false);
       }
     },
-    [backend, conversation_id, current_mode, onModeChanged, onModeSelect]
+    [backend, conversation_id, current_mode, onModeChanged, onModeSelect, preferenceKey]
   );
 
   const renderLogo = () => (

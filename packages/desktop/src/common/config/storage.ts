@@ -220,6 +220,7 @@ export type TChatConversation =
           cli_path?: string;
           custom_workspace?: boolean;
           agent_name?: string;
+          agent_id?: string; // Agent metadata row id for custom ACP agents
           custom_agent_id?: string; // UUID for identifying specific custom agent
           preset_context?: string; // 智能助手的预设规则/提示词 / Preset context from smart assistant
           /** Skills snapshot for this conversation — authoritative list, written
